@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>排序算法可视化 · Sorting Visualizer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; background: #0f172a; color: #e2e8f0; padding: 24px; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  .sub { color: #94a3b8; font-size: 14px; margin-bottom: 20px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+  button, select { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
+  button:hover { background: #334155; }
+  button.primary { background: #2563eb; border-color: #2563eb; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  label { font-size: 14px; color: #94a3b8; }
+  input[type=range] { accent-color: #2563eb; }
+  #bars { display: flex; align-items: flex-end; gap: 2px; height: 360px; background: #1e293b; border-radius: 12px; padding: 16px; }
+  .bar { flex: 1; background: #38bdf8; border-radius: 3px 3px 0 0; min-width: 3px; }
+  .bar.cmp { background: #facc15; }
+  .bar.swap { background: #f87171; }
+  .bar.done { background: #4ade80; }
+  .bar.pivot { background: #c084fc; }
+  .stats { display: flex; gap: 24px; margin: 14px 0 24px; font-size: 14px; color: #94a3b8; }
+  .stats b { color: #e2e8f0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border: 1px solid #334155; padding: 8px 12px; text-align: left; }
+  th { background: #1e293b; }
+  tr.active td { background: #1d3a5f; }
+</style>
+</head>
+<body>
+<h1>排序算法可视化</h1>
+<p class="sub">Sorting Visualizer —— 冒泡 / 选择 / 插入 / 快速 / 归并 / 堆排序动画对比</p>
+
+<div class="controls">
+  <select id="algo">
+    <option value="bubble">冒泡排序 Bubble</option>
+    <option value="selection">选择排序 Selection</option>
+    <option value="insertion">插入排序 Insertion</option>
+    <option value="quick">快速排序 Quick</option>
+    <option value="merge">归并排序 Merge</option>
+    <option value="heap">堆排序 Heap</option>
+  </select>
+  <button id="shuffle">随机生成</button>
+  <button id="start" class="primary">开始排序</button>
+  <label>元素个数 <input type="range" id="size" min="10" max="120" value="50"></label>
+  <label>速度 <input type="range" id="speed" min="1" max="100" value="50"></label>
+</div>
+
+<div id="bars"></div>
+<div class="stats">
+  <span>比较次数 <b id="comparisons">0</b></span>
+  <span>交换/写入次数 <b id="swaps">0</b></span>
+  <span>状态 <b id="status">就绪</b></span>
+</div>
+
+<table id="complexity">
+  <tr><th>算法</th><th>最好</th><th>平均</th><th>最坏</th><th>空间</th><th>稳定性</th><th>核心思想</th></tr>
+  <tr data-algo="bubble"><td>冒泡排序</td><td>O(n)</td><td>O(n²)</td><td>O(n²)</td><td>O(1)</td><td>稳定</td><td>相邻比较交换，大元素逐趟“冒泡”到末尾</td></tr>
+  <tr data-algo="selection"><td>选择排序</td><td>O(n²)</td><td>O(n²)</td><td>O(n²)</td><td>O(1)</td><td>不稳定</td><td>每趟选出最小元素放到已排序区末尾</td></tr>
+  <tr data-algo="insertion"><td>插入排序</td><td>O(n)</td><td>O(n²)</td><td>O(n²)</td><td>O(1)</td><td>稳定</td><td>把每个元素插入已排序区的合适位置</td></tr>
+  <tr data-algo="quick"><td>快速排序</td><td>O(n log n)</td><td>O(n log n)</td><td>O(n²)</td><td>O(log n)</td><td>不稳定</td><td>选基准分区，小的在左大的在右，递归处理</td></tr>
+  <tr data-algo="merge"><td>归并排序</td><td>O(n log n)</td><td>O(n log n)</td><td>O(n log n)</td><td>O(n)</td><td>稳定</td><td>分治：拆成两半排序，再合并两个有序数组</td></tr>
+  <tr data-algo="heap"><td>堆排序</td><td>O(n log n)</td><td>O(n log n)</td><td>O(n log n)</td><td>O(1)</td><td>不稳定</td><td>建最大堆，依次取出堆顶最大值放末尾</td></tr>
+</table>
+
+<script>
+const barsEl = document.getElementById('bars');
+const algoEl = document.getElementById('algo');
+const sizeEl = document.getElementById('size');
+const speedEl = document.getElementById('speed');
+const cmpEl = document.getElementById('comparisons');
+const swapEl = document.getElementById('swaps');
+const statusEl = document.getElementById('status');
+const startBtn = document.getElementById('start');
+const shuffleBtn = document.getElementById('shuffle');
+
+let arr = [], comparisons = 0, swaps = 0, running = false, stopFlag = false;
+
+function delay() {
+  const ms = 220 - speedEl.value * 2; // 20ms ~ 218ms
+  return new Promise(r => setTimeout(r, Math.max(2, ms)));
+}
+function render(highlight = {}) {
+  barsEl.innerHTML = '';
+  const max = Math.max(...arr, 1);
+  arr.forEach((v, i) => {
+    const d = document.createElement('div');
+    d.className = 'bar' + (highlight[i] ? ' ' + highlight[i] : '');
+    d.style.height = (v / max * 100) + '%';
+    barsEl.appendChild(d);
+  });
+  cmpEl.textContent = comparisons;
+  swapEl.textContent = swaps;
+}
+function shuffle() {
+  stopFlag = true;
+  const n = +sizeEl.value;
+  arr = Array.from({length: n}, () => 5 + Math.floor(Math.random() * 95));
+  comparisons = swaps = 0;
+  statusEl.textContent = '就绪';
+  render();
+}
+async function swap(i, j) {
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+  swaps++;
+  render({[i]: 'swap', [j]: 'swap'});
+  await delay();
+}
+async function compare(i, j) {
+  comparisons++;
+  render({[i]: 'cmp', [j]: 'cmp'});
+  await delay();
+  return arr[i] - arr[j];
+}
+
+async function bubble() {
+  for (let end = arr.length - 1; end > 0; end--)
+    for (let i = 0; i < end; i++) {
+      if (stopFlag) return;
+      if (await compare(i, i + 1) > 0) await swap(i, i + 1);
+    }
+}
+async function selection() {
+  for (let i = 0; i < arr.length; i++) {
+    let min = i;
+    for (let j = i + 1; j < arr.length; j++) {
+      if (stopFlag) return;
+      if (await compare(j, min) < 0) min = j;
+    }
+    if (min !== i) await swap(i, min);
+  }
+}
+async function insertion() {
+  for (let i = 1; i < arr.length; i++) {
+    let j = i;
+    while (j > 0) {
+      if (stopFlag) return;
+      if (await compare(j - 1, j) > 0) { await swap(j - 1, j); j--; } else break;
+    }
+  }
+}
+async function quick(lo = 0, hi = arr.length - 1) {
+  if (lo >= hi || stopFlag) return;
+  const pivot = arr[hi];
+  let i = lo;
+  for (let j = lo; j < hi; j++) {
+    if (stopFlag) return;
+    comparisons++;
+    render({[j]: 'cmp', [hi]: 'pivot'});
+    await delay();
+    if (arr[j] < pivot) await swap(i++, j);
+  }
+  await swap(i, hi);
+  await quick(lo, i - 1);
+  await quick(i + 1, hi);
+}
+async function merge(lo = 0, hi = arr.length - 1) {
+  if (lo >= hi || stopFlag) return;
+  const mid = (lo + hi) >> 1;
+  await merge(lo, mid);
+  await merge(mid + 1, hi);
+  const left = arr.slice(lo, mid + 1), right = arr.slice(mid + 1, hi + 1);
+  let i = 0, j = 0, k = lo;
+  while (i < left.length && j < right.length) {
+    if (stopFlag) return;
+    comparisons++;
+    arr[k] = left[i] <= right[j] ? left[i++] : right[j++];
+    swaps++;
+    render({[k]: 'swap'});
+    k++;
+    await delay();
+  }
+  while (i < left.length) { arr[k] = left[i++]; swaps++; render({[k]: 'swap'}); k++; await delay(); }
+  while (j < right.length) { arr[k] = right[j++]; swaps++; render({[k]: 'swap'}); k++; await delay(); }
+}
+async function heap() {
+  const n = arr.length;
+  async function heapify(size, root) {
+    let largest = root;
+    const l = 2 * root + 1, r = 2 * root + 2;
+    if (l < size && await compare(l, largest) > 0) largest = l;
+    if (r < size && await compare(r, largest) > 0) largest = r;
+    if (largest !== root) { await swap(root, largest); await heapify(size, largest); }
+  }
+  for (let i = (n >> 1) - 1; i >= 0; i--) { if (stopFlag) return; await heapify(n, i); }
+  for (let end = n - 1; end > 0; end--) {
+    if (stopFlag) return;
+    await swap(0, end);
+    await heapify(end, 0);
+  }
+}
+
+const ALGOS = { bubble, selection, insertion, quick, merge, heap };
+
+function markRow() {
+  document.querySelectorAll('#complexity tr[data-algo]').forEach(tr =>
+    tr.classList.toggle('active', tr.dataset.algo === algoEl.value));
+}
+algoEl.onchange = markRow;
+shuffleBtn.onclick = shuffle;
+sizeEl.oninput = shuffle;
+startBtn.onclick = async () => {
+  if (running) return;
+  running = true; stopFlag = false;
+  startBtn.disabled = true;
+  comparisons = swaps = 0;
+  statusEl.textContent = '排序中…';
+  await ALGOS[algoEl.value]();
+  if (!stopFlag) {
+    render(Object.fromEntries(arr.map((_, i) => [i, 'done'])));
+    statusEl.textContent = '完成 ✓';
+  }
+  running = false;
+  startBtn.disabled = false;
+};
+shuffle();
+markRow();
+</script>
+</body>
+</html>
